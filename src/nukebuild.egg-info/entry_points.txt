@@ -1,2 +1,0 @@
-[console_scripts]
-nukebuild = nukebuild.cli.main:main

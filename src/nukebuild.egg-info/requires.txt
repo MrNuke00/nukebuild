@@ -1,4 +1,0 @@
-prompt-toolkit<4,>=3.0
-
-[dev]
-pytest>=7
