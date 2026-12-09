@@ -1,5 +1,0 @@
-**/Build/
-.validation-cache/
-validation-report.txt
-__pycache__/
-*.py[cod]
