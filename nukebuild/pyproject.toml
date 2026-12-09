@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nukebuild"
+description = "A Python-based build system for C++ projects: one configuration file, one CLI, incremental and parallel builds, MSVC/GCC/Clang toolchains, and editor integration."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["prompt-toolkit>=3.0,<4"]
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "MrNuke" }]
+keywords = [
+    "build",
+    "build-system",
+    "c++",
+    "cpp",
+    "msvc",
+    "clang",
+    "gcc",
+    "compile_commands",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Build Tools",
+    "Typing :: Typed",
+]
+dynamic = ["version"]
+
+[project.scripts]
+nukebuild = "nukebuild.cli.main:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[tool.setuptools.dynamic]
+version = { attr = "nukebuild._version.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+nukebuild = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

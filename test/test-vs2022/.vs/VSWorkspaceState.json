@@ -1,0 +1,12 @@
+{
+  "ExpandedNodes": [
+    "",
+    "\\Build",
+    "\\Build\\nukebuild",
+    "\\Build\\nukebuild\\msvc",
+    "\\Build\\nukebuild\\msvc\\debug",
+    "\\Build\\nukebuild\\msvc\\debug\\bin"
+  ],
+  "SelectedNode": "\\Build\\nukebuild\\msvc\\debug\\bin\\test_vs2022.exe",
+  "PreviewInSolutionExplorer": false
+}
