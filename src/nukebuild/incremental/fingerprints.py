@@ -206,8 +206,8 @@ def _normalize_dependency(raw: str, *, cwd: Optional[Path]) -> Path:
     path = Path(raw)
 
     if _is_windows_style_absolute(raw):
-        # pathlib.Path follows the host OS. Do not turn a Windows path into
-        # a fake POSIX absolute path when reading a foreign-platform depfile.
+        # Keep foreign Windows paths unchanged on POSIX hosts. They are
+        # not local filesystem paths and must not be resolved against cwd.
         if os.name != "nt":
             return path
         try:

@@ -32,12 +32,6 @@ class TestDepfileParsing:
         text = "main.o: /proj/src/main.cpp /proj/include/a.h\n"
         paths = parse_depfile(text, cwd=BASE)
         assert [p.name for p in paths] == ["main.cpp", "a.h"]
-        if os.name == "nt":
-            assert all(p.is_absolute() for p in paths)
-        else:
-            assert str(paths[0]) == "D:/proj/include/vals.h"
-            assert str(paths[1]) == "D:/proj/include/sub/extra.h"
-            assert str(paths[2]).startswith("C:/Program Files (x86)/")
 
     def test_line_continuations(self):
         text = (
@@ -200,9 +194,15 @@ class TestSourceDependenciesParsing:
         paths = parse_source_dependencies(dep_file, cwd=BASE)
         assert len(paths) == 3
         assert [p.name for p in paths] == ["vals.h", "extra.h", "cstdio"]
-        # Windows-style absolute paths are kept verbatim/absolute even when
-        # parsed on a POSIX host (see _normalize_dependency).
-        assert all(p.is_absolute() for p in paths)
+        if os.name == "nt":
+            assert all(p.is_absolute() for p in paths)
+        else:
+            assert [str(p) for p in paths] == [
+                "D:/proj/include/vals.h",
+                "D:/proj/include/sub/extra.h",
+                "C:/Program Files (x86)/Windows Kits/10/Include/10.0.26100.0/ucrt/cstdio",
+            ]
+            assert all(not p.is_absolute() for p in paths)
 
     def test_old_flat_structure_is_rejected_not_silently_empty(self, tmp_path: Path):
         """Regression test: the pre-fix parser read a top-level "Includes"
