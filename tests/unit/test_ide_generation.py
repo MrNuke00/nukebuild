@@ -53,7 +53,11 @@ class TestCompilationDatabase:
             assert Path(entry["directory"]) == project.resolve()
             assert entry["file"].endswith(".cpp")
             # The actual compiler of the active toolchain (g++/clang++/cl.exe)
-            assert entry["arguments"][0].endswith(("g++", "g++.exe", "g++.cmd", "clang++", "clang++.exe", "clang++.cmd", "cl.exe", "clang-cl.exe"))
+            compiler_name = Path(entry["arguments"][0]).name.casefold()
+            assert compiler_name in {
+                "g++", "g++.exe", "g++.cmd", "clang++", "clang++.exe",
+                "clang++.cmd", "cl.exe", "clang-cl.exe",
+            }
             assert entry["file"] in entry["arguments"]  # the TU is compiled
         files = [Path(entry["file"]).name for entry in entries]
         assert sorted(files) == ["core.cpp", "main.cpp"]

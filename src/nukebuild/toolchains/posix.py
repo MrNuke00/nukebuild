@@ -360,6 +360,36 @@ class ClangToolchain(PosixToolchain):
                 "clang++", cache_key="clang", force_discovery=force_discovery
             )
         super().__init__(compiler_path=compiler_path)
+        self._target_triple: Optional[str] = None
+
+    def _query_driver_value(self, option: str) -> str:
+        try:
+            completed = subprocess_run(
+                [str(self._compiler), option], capture_output=True, text=True,
+                errors="replace", timeout=15,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        if completed.returncode != 0:
+            return ""
+        return completed.stdout.strip()
+
+    @property
+    def target_triple(self) -> str:
+        """Clang's configured target, used to select native output suffixes."""
+        if self._target_triple is None:
+            self._target_triple = self._query_driver_value("-dumpmachine")
+        return self._target_triple
+
+    @property
+    def executable_suffix(self) -> str:
+        triple = self.target_triple.lower()
+        return ".exe" if any(token in triple for token in ("mingw", "windows", "msys")) else ""
+
+    @property
+    def shared_library_suffix(self) -> str:
+        triple = self.target_triple.lower()
+        return ".dll" if any(token in triple for token in ("mingw", "windows", "msys")) else ".so"
 
     def validate(self) -> None:
         super().validate()

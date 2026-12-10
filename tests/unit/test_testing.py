@@ -92,15 +92,21 @@ project.test("integration", command=[sys.executable, "-c", "print('integration')
 
 def test_fixture_setup_and_cleanup_are_automatically_included(tmp_path: Path, monkeypatch):
     marker = tmp_path / "fixture.marker"
+    prepare_code = f"open({str(marker)!r}, 'w').write('ready')"
+    required_code = (
+        "from pathlib import Path; "
+        f"assert Path({str(marker)!r}).read_text() == 'ready'"
+    )
+    cleanup_code = f"from pathlib import Path; Path({str(marker)!r}).unlink()"
     config = write_project(
         tmp_path / "fixtures",
         f'''from nukebuild import Project
 import sys
 project = Project("fixtures")
 project.executable("app", sources=["main.cpp"])
-project.test("prepare", command=[sys.executable, "-c", "open(r'{marker}', 'w').write('ready')"], fixtures_setup=["workspace"])
-project.test("uses_workspace", command=[sys.executable, "-c", "from pathlib import Path; assert Path(r'{marker}').read_text() == 'ready'"], fixtures_required=["workspace"], labels=["integration"])
-project.test("dispose", command=[sys.executable, "-c", "from pathlib import Path; Path(r'{marker}').unlink()"], fixtures_cleanup=["workspace"])
+project.test("prepare", command=[sys.executable, "-c", {prepare_code!r}], fixtures_setup=["workspace"])
+project.test("uses_workspace", command=[sys.executable, "-c", {required_code!r}], fixtures_required=["workspace"], labels=["integration"])
+project.test("dispose", command=[sys.executable, "-c", {cleanup_code!r}], fixtures_cleanup=["workspace"])
 ''',
         {"main.cpp": "int main() { return 0; }"},
     )

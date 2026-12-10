@@ -8,6 +8,8 @@ Windows drive-letter colons, and localized vs. stable showIncludes output.
 
 from __future__ import annotations
 
+import os
+
 from pathlib import Path
 
 import json
@@ -30,7 +32,12 @@ class TestDepfileParsing:
         text = "main.o: /proj/src/main.cpp /proj/include/a.h\n"
         paths = parse_depfile(text, cwd=BASE)
         assert [p.name for p in paths] == ["main.cpp", "a.h"]
-        assert all(p.is_absolute() for p in paths)
+        if os.name == "nt":
+            assert all(p.is_absolute() for p in paths)
+        else:
+            assert str(paths[0]) == "D:/proj/include/vals.h"
+            assert str(paths[1]) == "D:/proj/include/sub/extra.h"
+            assert str(paths[2]).startswith("C:/Program Files (x86)/")
 
     def test_line_continuations(self):
         text = (
@@ -48,19 +55,75 @@ class TestDepfileParsing:
 
     def test_windows_drive_letter_colon_in_target(self):
         # The target "C:/Build/main.o:" contains a drive colon; parsing must
-        # skip to the ": " separator, not the first colon. (GCC writes
-        # forward slashes even on Windows; backslashes would be escapes.)
+        # skip to the ": " separator, not the first colon. GCC commonly
+        # writes forward slashes, while native backslash paths are also tested.
         text = "C:/Build/main.o: C:/src/main.cpp C:/include/a.h\n"
         paths = parse_depfile(text, cwd=BASE)
         assert [p.name for p in paths] == ["main.cpp", "a.h"]
 
     def test_windows_doubled_backslashes_unescape(self):
-        text = "C:\\\\Build\\\\main.o: C:\\\\src\\\\main.cpp\n"
+        text = r"C:\\Build\\main.o: C:\\src\\main.cpp" + "\n"
         paths = parse_depfile(text, cwd=BASE)
-        # The unescaped token keeps single backslashes (on Windows hosts,
-        # Path.name then splits correctly; on POSIX the token stays verbatim).
         assert str(paths[0]).endswith("main.cpp")
-        assert "\\" in str(paths[0])
+        assert "C:\\src\\main.cpp" in str(paths[0])
+
+    def test_windows_single_backslashes_are_path_separators(self):
+        text = r"C:\Build\main.o: C:\src\main.cpp C:\include\header.h" + "\n"
+        paths = parse_depfile(text, cwd=BASE)
+        assert len(paths) == 2
+        assert r"C:\src\main.cpp" in str(paths[0])
+        assert r"C:\include\header.h" in str(paths[1])
+
+    def test_unc_paths_are_preserved(self):
+        text = r"main.o: \\server\share\src\main.cpp" + "\n"
+        paths = parse_depfile(text, cwd=BASE)
+        assert len(paths) == 1
+        if os.name == "nt":
+            assert paths[0].is_absolute()
+            assert str(paths[0]).lower().endswith(
+                r"server\share\src\main.cpp".lower()
+            )
+        else:
+            assert str(paths[0]) == r"\\server\share\src\main.cpp"
+
+    def test_windows_path_with_make_escaped_space(self):
+        text = r"main.o: C:\Program\ Files\MyProject\main.cpp" + "\n"
+        paths = parse_depfile(text, cwd=BASE)
+        assert len(paths) == 1
+        if os.name == "nt":
+            assert paths[0].name == "main.cpp"
+            assert "Program Files" in str(paths[0])
+        else:
+            assert str(paths[0]) == r"C:\Program Files\MyProject\main.cpp"
+
+    def test_windows_doubled_backslashes_inside_path(self):
+        text = r"main.o: C:\\src\\nested\\main.cpp" + "\n"
+        paths = parse_depfile(text, cwd=BASE)
+        assert len(paths) == 1
+        if os.name == "nt":
+            assert paths[0].name == "main.cpp"
+            assert "nested" in str(paths[0])
+        else:
+            assert str(paths[0]) == r"C:\src\nested\main.cpp"
+
+    def test_windows_paths_are_not_resolved_as_posix_paths(self):
+        if os.name == "nt":
+            pytest.skip("This behavior is specific to POSIX hosts.")
+        text = r"main.o: C:\Users\Test\main.cpp" + "\n"
+        paths = parse_depfile(text, cwd=BASE)
+        assert len(paths) == 1
+        assert str(paths[0]) == r"C:\Users\Test\main.cpp"
+        assert not str(paths[0]).startswith(str(BASE) + "/")
+
+    def test_posix_paths_still_resolve_against_cwd(self):
+        text = "main.o: src/main.cpp\n"
+        paths = parse_depfile(text, cwd=BASE)
+        assert paths == [(BASE / "src" / "main.cpp").resolve()]
+
+    def test_crlf_line_continuations(self):
+        text = "main.o: /proj/src/main.cpp " + "\\" + "\r\n /proj/include/a.h\r\n"
+        paths = parse_depfile(text, cwd=BASE)
+        assert [path.name for path in paths] == ["main.cpp", "a.h"]
 
     def test_relative_paths_resolve_against_cwd(self):
         text = "main.o: src/main.cpp include/a.h\n"

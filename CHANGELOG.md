@@ -1,4 +1,4 @@
-## 0.1.9 — 2026-12-09
+## 0.1.9 — 2026-12-10
 
 - Add `nukebuild docs` with offline HTML generation, built-in developer guides, project-model reference generation, browser/IDE opening, status, and safe cleanup.
 - Generate Zed's clangd compilation database and project-local settings under `.zed/`.
@@ -8,7 +8,10 @@
 - Fix Windows batch-launcher execution for compiler probes and build tools by dispatching `.cmd`/`.bat` wrappers through `cmd.exe`; native executables remain direct process launches.
 - Make GCC integration tests select GCC explicitly instead of inheriting Windows' MSVC platform default.
 - Add MinGW target-aware `.exe`, `.dll`, and `.dll.a` outputs, including GNU import-library generation for shared libraries.
-- Make compiler discovery and IDE tests deterministic across Windows runners, and run CI on Windows only while the Windows-specific failures are resolved.
+- Make compiler discovery and IDE tests deterministic across Windows runners, with Windows CI as the required platform-specific validation gate.
+- Fix GCC/MinGW dependency-file parsing for native Windows backslashes, escaped spaces, and CRLF line continuations so header edits invalidate dependent compilations.
+- Give Clang Windows-target builds native `.exe` and `.dll` output suffixes based on `clang++ -dumpmachine`.
+- Make compiler-name assertions case-insensitive for Windows executable extensions, and safely quote Windows paths embedded in generated Python test commands.
 
 # Changelog
 

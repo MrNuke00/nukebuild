@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
@@ -79,11 +80,14 @@ def dependency_hashes(paths: Iterable[Path]) -> Dict[str, str]:
 def parse_depfile(text: str, *, cwd: Optional[Path] = None) -> List[Path]:
     """Parse a GCC/Clang ``.d`` depfile into absolute dependency paths.
 
-    Handles line continuations and escaped characters (spaces, backslashes).
+    Handles LF/CRLF line continuations, escaped spaces, and native Windows
+    path separators (including make-escaped backslash pairs).
     The ``target.o:`` prefix is skipped by locating the first ``": "``
     separator — safe on Windows, where absolute paths contain a drive colon.
     """
-    joined = text.replace("\\\n", " ")
+    # Make depfiles may use CRLF on Windows. Consume the backslash that
+    # continues a logical line regardless of the newline convention.
+    joined = re.sub(r"\\\r?\n", " ", text)
     separator = joined.find(": ")
     body = joined[separator + 2 :] if separator >= 0 else joined
     return _tokenize_depfile(body, cwd=cwd)
@@ -92,19 +96,42 @@ def parse_depfile(text: str, *, cwd: Optional[Path] = None) -> List[Path]:
 def _tokenize_depfile(body: str, *, cwd: Optional[Path]) -> List[Path]:
     tokens: List[str] = []
     current: List[str] = []
-    escaped = False
-    for character in body:
-        if escaped:
-            current.append(character)
-            escaped = False
-        elif character == "\\":
-            escaped = True
-        elif character.isspace():
+    index = 0
+    while index < len(body):
+        character = body[index]
+        if character == "\\" and index + 1 < len(body):
+            following = body[index + 1]
+            # GNU make escapes whitespace (and a few make-special chars),
+            # but Windows paths also use backslashes as directory separators.
+            # Preserve ordinary backslashes instead of turning C:\Users into
+            # C:Users; only consume a backslash when it actually escapes a
+            # token delimiter or a make-special character.
+            if following == "\\":
+                # A doubled backslash is make's escaped literal backslash.
+                # Preserve a leading pair for UNC paths; collapse pairs in
+                # ordinary drive paths to one directory separator.
+                if not current:
+                    current.extend(("\\", "\\"))
+                else:
+                    current.append("\\")
+                index += 2
+                continue
+            if following.isspace() or following in "#$":
+                current.append(following)
+                index += 2
+                continue
+            # A single backslash before an ordinary character is a native
+            # Windows path separator, not a make escape.
+            current.append("\\")
+            index += 1
+            continue
+        if character.isspace():
             if current:
                 tokens.append("".join(current))
                 current = []
         else:
             current.append(character)
+        index += 1
     if current:
         tokens.append("".join(current))
     return [_normalize_dependency(token, cwd=cwd) for token in tokens if token]
@@ -177,13 +204,23 @@ def read_dependencies(
 
 def _normalize_dependency(raw: str, *, cwd: Optional[Path]) -> Path:
     path = Path(raw)
-    if path.is_absolute() or _is_windows_style_absolute(raw):
-        # Windows-style paths are kept verbatim when parsed on a POSIX host
-        # (depfiles may describe a different platform's build).
+
+    if _is_windows_style_absolute(raw):
+        # pathlib.Path follows the host OS. Do not turn a Windows path into
+        # a fake POSIX absolute path when reading a foreign-platform depfile.
+        if os.name != "nt":
+            return path
         try:
             return path.resolve()
         except OSError:
             return path
+
+    if path.is_absolute():
+        try:
+            return path.resolve()
+        except OSError:
+            return path
+
     base = cwd if cwd is not None else Path.cwd()
     return (base / path).resolve()
 

@@ -234,6 +234,22 @@ class TestRealGccCapabilities:
         assert any("include" in str(part) for part in directories)
 
 
+class TestClangWindowsTargetSuffixes:
+    def test_windows_target_uses_native_output_suffixes(self, tmp_path: Path, monkeypatch):
+        compiler = write_stub(tmp_path, "clang++", DRIVER_STUB)
+        toolchain = ClangToolchain(compiler_path=compiler)
+        monkeypatch.setattr(toolchain, "_query_driver_value", lambda option: "x86_64-w64-windows-gnu")
+        assert toolchain.executable_suffix == ".exe"
+        assert toolchain.shared_library_suffix == ".dll"
+
+    def test_non_windows_target_keeps_posix_suffixes(self, tmp_path: Path, monkeypatch):
+        compiler = write_stub(tmp_path, "clang++", DRIVER_STUB)
+        toolchain = ClangToolchain(compiler_path=compiler)
+        monkeypatch.setattr(toolchain, "_query_driver_value", lambda option: "x86_64-unknown-linux-gnu")
+        assert toolchain.executable_suffix == ""
+        assert toolchain.shared_library_suffix == ".so"
+
+
 class TestClangToolchain:
     def test_identifier_and_commands(self, tmp_path: Path):
         clang = write_stub(tmp_path, "clang++", "#!/usr/bin/env python3\nprint('Ubuntu clang version 14.0.0-1')\n")

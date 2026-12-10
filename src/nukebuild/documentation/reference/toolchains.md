@@ -164,6 +164,12 @@ incremental invalidation end to end.
 - Clang prefers the LLVM archiver (`llvm-ar`) next to the compiler or on PATH,
   then falls back to the platform `ar`. Validation checks that the compiler
   executes and that an archiver is available.
+- On Windows targets, Clang selects `.exe` and `.dll` output suffixes from its
+  `-dumpmachine` target triple. GCC/Clang depfile parsing preserves native
+  Windows path separators and handles escaped spaces plus LF/CRLF line
+  continuations, so header content changes participate in incremental rebuilds.
+- For MinGW-w64/MSYS2 GCC targets, executables use `.exe`, shared libraries use
+  `.dll`, and shared-library consumers link the generated `.dll.a` import archive.
 - Header dependencies via `-MMD -MF` depfiles.
 - Shared libraries are linked as full paths; executables that link sibling
   shared libraries get `-Wl,-rpath,$ORIGIN` so they find them at runtime
