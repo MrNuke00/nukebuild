@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from nukebuild.diagnostics.errors import ToolchainError
+from nukebuild.executor.process import subprocess_run
 from nukebuild.model.target import TargetKind
 from nukebuild.model.toolchain import ToolchainId
 from nukebuild.planner.settings import ArchiveSettings, CompileSettings, LinkSettings
@@ -99,7 +100,7 @@ class PosixToolchain(Toolchain):
 
     def _detect_version(self) -> str:
         try:
-            completed = subprocess.run(
+            completed = subprocess_run(
                 [str(self._compiler), "--version"],
                 capture_output=True,
                 text=True,
@@ -130,7 +131,7 @@ class PosixToolchain(Toolchain):
 
     def _query_system_include_dirs(self) -> List[Path]:
         try:
-            completed = subprocess.run(
+            completed = subprocess_run(
                 [str(self._compiler), "-E", "-xc++", "-v", "-"],
                 input="",
                 capture_output=True,
@@ -178,6 +179,8 @@ class PosixToolchain(Toolchain):
         argv = [str(self._compiler), "-o", str(output)]
         if settings.kind is TargetKind.SHARED_LIBRARY:
             argv.append("-shared")
+            if settings.import_library is not None:
+                argv.append(f"-Wl,--out-implib,{settings.import_library}")
         argv.extend(str(obj) for obj in settings.objects)
         argv.extend(str(library) for library in settings.libraries)
         if any(str(library).endswith(".so") for library in settings.libraries):
@@ -254,6 +257,24 @@ class GccToolchain(PosixToolchain):
         self._archiver_path: Optional[Path] = None
 
     @property
+    def executable_suffix(self) -> str:
+        """Return the native executable suffix for this GCC target."""
+        triple = self.target_triple.lower()
+        return ".exe" if any(token in triple for token in ("mingw", "windows", "msys")) else ""
+
+    @property
+    def shared_library_suffix(self) -> str:
+        """Return the native shared-library suffix for this GCC target."""
+        triple = self.target_triple.lower()
+        return ".dll" if any(token in triple for token in ("mingw", "windows", "msys")) else ".so"
+
+    @property
+    def import_library_suffix(self) -> str:
+        """MinGW emits a GNU import archive alongside each shared DLL."""
+        triple = self.target_triple.lower()
+        return ".dll.a" if any(token in triple for token in ("mingw", "windows", "msys")) else ""
+
+    @property
     def target_triple(self) -> str:
         """GCC's configured compilation target, e.g. x86_64-w64-mingw32."""
         if self._target_triple is None:
@@ -281,7 +302,7 @@ class GccToolchain(PosixToolchain):
 
     def _query_driver_value(self, option: str) -> str:
         try:
-            completed = subprocess.run(
+            completed = subprocess_run(
                 [str(self._compiler), option], capture_output=True, text=True,
                 errors="replace", timeout=15,
             )
@@ -294,7 +315,7 @@ class GccToolchain(PosixToolchain):
     def validate(self) -> None:
         super().validate()
         try:
-            completed = subprocess.run(
+            completed = subprocess_run(
                 [str(self._compiler), "--version"], capture_output=True,
                 text=True, errors="replace", timeout=30,
             )
@@ -343,7 +364,7 @@ class ClangToolchain(PosixToolchain):
     def validate(self) -> None:
         super().validate()
         try:
-            completed = subprocess.run(
+            completed = subprocess_run(
                 [str(self._compiler), "--version"],
                 capture_output=True,
                 text=True,

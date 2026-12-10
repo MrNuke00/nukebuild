@@ -396,7 +396,9 @@ class TestInvocation:
         environment.update(toolchain.environment())
         environment["CL_STUB_OUTPUT"] = str(recorded)
 
-        completed = subprocess.run(
+        from nukebuild.executor.process import subprocess_run
+
+        completed = subprocess_run(
             list(command.argv), env=environment, capture_output=True, text=True, timeout=30
         )
         assert completed.returncode == 0, completed.stderr

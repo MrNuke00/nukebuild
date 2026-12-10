@@ -44,7 +44,7 @@ def project(tmp_path: Path, monkeypatch) -> Path:
 class TestCompilationDatabase:
     @requires_gcc
     def test_compdb_generates_the_actual_commands(self, project: Path):
-        assert main(["compdb"]) == 0
+        assert main(["compdb", "--toolchain", "gcc"]) == 0
         database = project / "compile_commands.json"
         assert database.is_file()
         entries = json.loads(database.read_text())
@@ -53,14 +53,14 @@ class TestCompilationDatabase:
             assert Path(entry["directory"]) == project.resolve()
             assert entry["file"].endswith(".cpp")
             # The actual compiler of the active toolchain (g++/clang++/cl.exe)
-            assert entry["arguments"][0].endswith(("g++", "clang++", "cl.exe", "clang-cl.exe"))
+            assert entry["arguments"][0].endswith(("g++", "g++.exe", "g++.cmd", "clang++", "clang++.exe", "clang++.cmd", "cl.exe", "clang-cl.exe"))
             assert entry["file"] in entry["arguments"]  # the TU is compiled
         files = [Path(entry["file"]).name for entry in entries]
         assert sorted(files) == ["core.cpp", "main.cpp"]
 
     @requires_gcc
     def test_compdb_arguments_reflect_the_real_flags(self, project: Path):
-        assert main(["compdb", "--profile", "release"]) == 0
+        assert main(["compdb", "--toolchain", "gcc", "--profile", "release"]) == 0
         entries = json.loads((project / "compile_commands.json").read_text())
         release_entry = entries[0]["arguments"]
         # release profile intent mapped to the toolchain's real flag
@@ -68,7 +68,7 @@ class TestCompilationDatabase:
 
     @requires_gcc
     def test_compdb_respects_output_path(self, project: Path):
-        assert main(["compdb", "--output", str(project / "db" / "custom.json")]) == 0
+        assert main(["compdb", "--toolchain", "gcc", "--output", str(project / "db" / "custom.json")]) == 0
         assert (project / "db" / "custom.json").is_file()
 
 
@@ -168,14 +168,14 @@ class TestVsCodeIntegration:
         from nukebuild.ide.vscode import problem_matcher
         from nukebuild.toolchains.registry import resolve_toolchain
 
-        assert main(["ide", "generate", "vscode"]) == 0
+        assert main(["--toolchain", "gcc", "ide", "generate", "vscode"]) == 0
         tasks_file = json.loads((project / ".vscode" / "tasks.json").read_text())
         assert tasks_file["version"] == "2.0.0"
         build = next(t for t in tasks_file["tasks"] if t["label"] == "nukebuild: build")
         assert build["command"] == "nukebuild"
         assert build["group"] == {"kind": "build", "isDefault": True}
         # The matcher matches the *active* toolchain's diagnostics.
-        assert build["problemMatcher"] == problem_matcher(resolve_toolchain())
+        assert build["problemMatcher"] == problem_matcher(resolve_toolchain("gcc"))
         run = next(t for t in tasks_file["tasks"] if t["label"] == "nukebuild: run")
         assert run["args"] == ["run"]
 
@@ -194,18 +194,18 @@ class TestVsCodeIntegration:
         from nukebuild.ide.vscode import intellisense_mode
         from nukebuild.toolchains.registry import resolve_toolchain
 
-        assert main(["ide", "generate", "vscode"]) == 0
+        assert main(["--toolchain", "gcc", "ide", "generate", "vscode"]) == 0
         properties = json.loads((project / ".vscode" / "c_cpp_properties.json").read_text())
         configuration = next(
             c for c in properties["configurations"] if c["name"] == "NukeBuild"
         )
         assert configuration["compileCommands"] == "${workspaceFolder}/.vscode/compile_commands.json"
         assert (project / ".vscode" / "compile_commands.json").is_file()
-        assert configuration["intelliSenseMode"] == intellisense_mode(resolve_toolchain())
+        assert configuration["intelliSenseMode"] == intellisense_mode(resolve_toolchain("gcc"))
         assert any("include" in path for path in configuration["includePath"])
         assert "CORE=1" in configuration["defines"]
         # Completeness for IntelliSense: compiler path + language standard.
-        assert configuration["compilerPath"].endswith("g++")
+        assert Path(configuration["compilerPath"]).name.lower() in {"g++", "g++.exe", "g++.cmd"}
         assert configuration["cppStandard"] == "c++20"
 
     def test_msvc_intellisense_gets_compiler_path_and_sdk_version(self, tmp_path: Path, monkeypatch):
@@ -259,7 +259,7 @@ def _load(root: Path):
 class TestVisualStudioIntegration:
     @requires_gcc
     def test_generates_open_folder_configuration(self, project: Path):
-        assert main(["ide", "generate", "visualstudio"]) == 0
+        assert main(["--toolchain", "gcc", "ide", "generate", "visualstudio"]) == 0
         cpp_properties = project / "CppProperties.json"
         tasks_file = project / ".vs" / "tasks.vs.json"
         launch_file = project / ".vs" / "launch.vs.json"
@@ -289,12 +289,13 @@ class TestVisualStudioIntegration:
         assert build["args"] == ["build", "--profile", "debug"]
         assert build["workingDirectory"] == "${workspaceRoot}"
         run_task = next(task for task in tasks if task["taskLabel"] == "NukeBuild: Run | app | Debug")
-        assert run_task["appliesTo"].endswith("/debug/bin/app")
+        expected_executable = "app.exe" if os.name == "nt" else "app"
+        assert run_task["appliesTo"].endswith(f"/debug/bin/{expected_executable}")
 
         launch = json.loads(launch_file.read_text())
         debug = next(c for c in launch["configurations"] if c["name"] == "NukeBuild: Run | app | Debug")
         assert debug["type"] == "default"
-        assert debug["project"].endswith("/debug/bin/app")
+        assert debug["project"].endswith(f"/debug/bin/{expected_executable}")
         assert debug["currentDir"] == "${workspaceRoot}"
 
     def test_regeneration_merges_without_duplicates(self, project: Path):

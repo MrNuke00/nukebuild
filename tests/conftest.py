@@ -24,11 +24,9 @@ def write_stub(directory: Path, name: str, body: str) -> Path:
     POSIX: ``name`` is written as a shebang script and executed through the
     kernel's binfmt_script handling.
 
-    Windows: CreateProcess cannot execute text files — a ``.exe``-named
-    script fails with ``WinError 216`` (ERROR_EXE_MACHINE_TYPE_MISMATCH).
-    Instead a ``name.cmd`` batch launcher re-invokes this Python interpreter
-    on an implementation script; CreateProcess routes ``.cmd`` files through
-    ``cmd.exe`` automatically.
+    Windows: CreateProcess cannot execute text files. A ``name.cmd`` batch
+    launcher re-invokes this Python interpreter on an implementation script;
+    NukeBuild's subprocess adapter dispatches batch launchers through cmd.exe.
 
     Returns the path that toolchains and argv assertions must use as the
     executable. ``body`` may start with a shebang (stripped on Windows) or

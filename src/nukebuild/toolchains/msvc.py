@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from nukebuild.diagnostics.errors import ToolchainError
+from nukebuild.executor.process import subprocess_run
 from nukebuild.model.target import TargetKind
 from nukebuild.model.toolchain import ToolchainId
 from nukebuild.planner.settings import ArchiveSettings, CompileSettings, LinkSettings
@@ -207,7 +208,7 @@ class MsvcLocator:
                 ),
             )
         try:
-            completed = subprocess.run(
+            completed = subprocess_run(
                 [str(vswhere), *_VSWHERE_QUERY],
                 capture_output=True,
                 text=True,

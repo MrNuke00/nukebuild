@@ -8,14 +8,26 @@ corrupt state recovers safely.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 from typing import Dict
 
 import pytest
 
+GCC_EXE_SUFFIX = ".exe" if os.name == "nt" else ""
+
 from nukebuild.cli.main import main
 from tests.conftest import GCC_AVAILABLE, write_project
+
+@pytest.fixture(autouse=True)
+def _select_gcc_for_gcc_integration_tests(monkeypatch):
+    """These suites validate real GCC, not the host platform's default compiler."""
+    from types import SimpleNamespace
+    import nukebuild.toolchains.registry as registry
+
+    monkeypatch.setattr(registry, "os", SimpleNamespace(name="posix"))
+
 
 pytestmark = pytest.mark.skipif(
     not GCC_AVAILABLE, reason="these tests build with a real g++"
@@ -62,7 +74,7 @@ def run_program(executable: Path) -> subprocess.CompletedProcess:
 class TestParallelBuilds:
     def test_parallel_build_produces_working_output(self, par: Path):
         assert main(["build", "-j", "4"]) == 0
-        executable = par / "Build/nukebuild/gcc/debug/bin/app"
+        executable = par / f"Build/nukebuild/gcc/debug/bin/app{GCC_EXE_SUFFIX}"
         assert executable.is_file()
         assert "21" in run_program(executable).stdout
 
@@ -103,12 +115,12 @@ class TestParallelBuilds:
         assert main(["build", "-j", "4"]) == 1
         (root / "src" / "v3.cpp").write_text('#include "vals.h"\nint v3() { return 3; }\n')
         assert main(["build", "-j", "4"]) == 0
-        executable = root / "Build/nukebuild/gcc/debug/bin/app"
+        executable = root / f"Build/nukebuild/gcc/debug/bin/app{GCC_EXE_SUFFIX}"
         assert "21" in run_program(executable).stdout
 
     def test_single_job_is_still_supported(self, par: Path):
         assert main(["build", "-j", "1"]) == 0
-        assert "21" in run_program(par / "Build/nukebuild/gcc/debug/bin/app").stdout
+        assert "21" in run_program(par / f"Build/nukebuild/gcc/debug/bin/app{GCC_EXE_SUFFIX}").stdout
 
 
 class TestStateRobustness:
@@ -124,11 +136,11 @@ class TestStateRobustness:
 
     def test_missing_executable_relinks_only(self, par: Path, capsys):
         assert main(["build"]) == 0
-        (par / "Build/nukebuild/gcc/debug/bin/app").unlink()
+        (par / f"Build/nukebuild/gcc/debug/bin/app{GCC_EXE_SUFFIX}").unlink()
         capsys.readouterr()
         assert main(["build"]) == 0
         assert "1 ran, 7 up-to-date" in capsys.readouterr().out
-        assert (par / "Build/nukebuild/gcc/debug/bin/app").is_file()
+        assert (par / f"Build/nukebuild/gcc/debug/bin/app{GCC_EXE_SUFFIX}").is_file()
 
     def test_missing_object_recompiles_only_that_unit(self, par: Path, capsys):
         assert main(["build"]) == 0
@@ -154,6 +166,6 @@ class TestStateRobustness:
         assert main(["build", "--dry-run"]) == 0
         output = capsys.readouterr().out
         assert "dry run: 8 action(s) would run, 0 up-to-date" in output
-        assert not (par / "Build/nukebuild/gcc/debug/bin/app").exists()
+        assert not (par / f"Build/nukebuild/gcc/debug/bin/app{GCC_EXE_SUFFIX}").exists()
         assert "[compile] C++ src/main.cpp" in output
         assert "[link] app" in output

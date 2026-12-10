@@ -5,6 +5,10 @@
 - Generate VS Code's compilation database under `.vscode/` and point IntelliSense to it.
 - Refresh existing IDE compilation databases from the full project plan during build, rebuild, and run.
 - Keep Visual Studio's native `CppProperties.json` integration unchanged.
+- Fix Windows batch-launcher execution for compiler probes and build tools by dispatching `.cmd`/`.bat` wrappers through `cmd.exe`; native executables remain direct process launches.
+- Make GCC integration tests select GCC explicitly instead of inheriting Windows' MSVC platform default.
+- Add MinGW target-aware `.exe`, `.dll`, and `.dll.a` outputs, including GNU import-library generation for shared libraries.
+- Make compiler discovery and IDE tests deterministic across Windows runners, and run CI on Windows only while the Windows-specific failures are resolved.
 
 # Changelog
 

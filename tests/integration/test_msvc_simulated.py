@@ -141,3 +141,17 @@ class TestSimulatedMsvcPipeline:
         app_link = [action for action in plan.link_actions if action.target == "app"][0]
         assert str(import_library) in app_link.command
         assert str(managed / "bin" / "plugin.dll") not in app_link.command
+
+    def test_missing_import_library_forces_link_and_recreates_its_directory(
+        self, tmp_path: Path, fake_vs: FakeVisualStudio
+    ):
+        write_project(tmp_path / "shared", SHARED_CONFIG, SHARED_FILES)
+        build = SimBuild(tmp_path / "shared", fake_vs.toolchain())
+        build.run()
+        import_library = build.layout.managed_root / "msvc" / "debug" / "lib" / "plugin.lib"
+        import_library.unlink()
+        import_library.parent.rmdir()
+
+        summary = build.run()
+        assert summary.executed == 1  # only the plugin link needs to run again
+        assert import_library.is_file()

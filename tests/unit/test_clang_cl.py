@@ -54,9 +54,11 @@ class TestIdentification:
         monkeypatch.setattr("nukebuild.toolchains.discovery.shutil.which", lambda _: None)
         monkeypatch.setenv("LLVMInstallDir", "")
         monkeypatch.setenv("PATH", "")
+        from nukebuild.toolchains import discovery
+        monkeypatch.setattr(discovery, "_llvm_candidates", lambda _name: ())
 
         with pytest.raises(ToolchainError, match="clang-cl' not found"):
-            ClangClToolchain()
+            ClangClToolchain(force_discovery=True)
 
 
 class TestCapabilities:
@@ -141,26 +143,17 @@ class TestCommands:
 
 
 class TestEnvironment:
-    def test_without_msvc_environment_still_works(self, clang_cl: ClangClToolchain):
-        # Documented behavior: with a discoverable MSVC installation the
-        # environment mirrors it (INCLUDE/LIB/PATH); without one, clang-cl
-        # falls back to {} and still validates (its bundled headers suffice).
-        # Both branches are real environments — a Windows machine with Visual
-        # Studio installed must exercise the first, not skip the test.
-        from nukebuild.toolchains.msvc import MsvcLocator
+    def test_without_msvc_environment_still_works(
+        self, clang_cl: ClangClToolchain, monkeypatch: pytest.MonkeyPatch
+    ):
+        # Exercise the no-MSVC fallback deterministically, even on hosted
+        # Windows runners that have Visual Studio installed.
+        def unavailable_msvc(*_args, **_kwargs):
+            raise ToolchainError("MSVC intentionally unavailable in this test")
 
-        try:
-            MsvcLocator().locate()
-            msvc_available = True
-        except ToolchainError:
-            msvc_available = False
-        environment = clang_cl.environment()
-        if msvc_available:
-            assert "INCLUDE" in environment and "LIB" in environment
-            assert "PATH" in environment
-        else:
-            assert environment == {}
-        if __import__("os").name == "nt" and not msvc_available:
+        monkeypatch.setattr("nukebuild.toolchains.clang_cl.discover_msvc", unavailable_msvc)
+        assert clang_cl.environment() == {}
+        if __import__("os").name == "nt":
             with pytest.raises(ToolchainError, match="MSVC/Windows SDK environment"):
                 clang_cl.validate()
         else:

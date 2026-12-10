@@ -106,7 +106,7 @@ class BuildRunner:
         # so "objects rebuilt but link skipped" can never happen.
         for index, action in enumerate(plan.actions, start=1):
             key = action_fingerprint(action, plan.toolchain)
-            if not force and state.is_up_to_date(key, action.output):
+            if not force and _action_is_up_to_date(state, key, action):
                 skipped += 1
                 self._console.detail(f"[{index}/{total}] up-to-date {action.description}")
                 continue
@@ -156,7 +156,7 @@ class BuildRunner:
                     index = ready.pop(0)
                     action = actions[index]
                     key = action_fingerprint(action, plan.toolchain)
-                    if not force and state.is_up_to_date(key, action.output):
+                    if not force and _action_is_up_to_date(state, key, action):
                         skipped += 1
                         self._console.detail(f"up-to-date {action.description}")
                         complete(index)
@@ -221,7 +221,7 @@ class BuildRunner:
         skipped = 0
         for action in plan.actions:
             key = action_fingerprint(action, plan.toolchain)
-            if not force and state.is_up_to_date(key, action.output):
+            if not force and _action_is_up_to_date(state, key, action):
                 skipped += 1
             else:
                 executed += 1
@@ -237,6 +237,8 @@ class BuildRunner:
         # The compiler must find its output directory (and dependency-file
         # directory) in place: create everything before spawning.
         action.output.parent.mkdir(parents=True, exist_ok=True)
+        for output in _additional_outputs(action):
+            output.parent.mkdir(parents=True, exist_ok=True)
         if action.dependency_capture is not None and action.dependency_capture.path is not None:
             action.dependency_capture.path.parent.mkdir(parents=True, exist_ok=True)
         self._write_response_files(action)
@@ -259,6 +261,16 @@ class BuildRunner:
                 output=result.output,
             )
 
+        missing_outputs = [path for path in _additional_outputs(action) if not path.is_file()]
+        if missing_outputs:
+            raise LinkError(
+                step="link",
+                argv=result.argv,
+                exit_code=1,
+                output="linker succeeded but did not produce expected output(s): "
+                + ", ".join(str(path) for path in missing_outputs),
+            )
+
         dependencies: List[Path] = []
         if action.kind is ActionKind.COMPILE:
             dependencies = read_dependencies(action, result, cwd=plan.layout.project_root)
@@ -272,6 +284,19 @@ class BuildRunner:
             response_file.path.parent.mkdir(parents=True, exist_ok=True)
             content = "\n".join(_quote_response_argument(arg) for arg in response_file.arguments)
             response_file.path.write_text(content + "\n", encoding="utf-8")
+
+
+def _additional_outputs(action: BuildAction) -> tuple[Path, ...]:
+    """Return side outputs produced by a link action (for example import libs)."""
+    import_library = getattr(action.settings, "import_library", None)
+    return (import_library,) if isinstance(import_library, Path) else ()
+
+
+def _action_is_up_to_date(state: BuildState, key: str, action: BuildAction) -> bool:
+    """An action is fresh only when its primary and every side output exist."""
+    return state.is_up_to_date(key, action.output) and all(
+        path.is_file() for path in _additional_outputs(action)
+    )
 
 
 def _quote_response_argument(argument: str) -> str:

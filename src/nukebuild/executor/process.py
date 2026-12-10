@@ -1,8 +1,8 @@
 """Process execution — the only place NukeBuild spawns tools.
 
-Processes are always invoked with argument *lists* (never a shell string),
-output is captured, and a missing executable becomes a clear
-:class:`ToolchainError` instead of a traceback.
+Processes are invoked with argument lists and output is captured. Native
+executables run directly; Windows batch launchers are dispatched through
+``cmd.exe``. Missing tools become a clear :class:`ToolchainError`.
 """
 
 from __future__ import annotations
@@ -33,6 +33,30 @@ class ProcessResult:
         return self.stdout or self.stderr
 
 
+def subprocess_run(argv: Sequence[str], **kwargs):
+    """Run a process, correctly dispatching Windows batch launchers.
+
+    ``CreateProcess`` cannot execute ``.cmd``/``.bat`` files directly. Tool
+    discovery may legitimately return such launchers (and tests use them to
+    provide portable compiler doubles), so route only those commands through
+    ``cmd.exe``. Native executables continue to run without a shell.
+    """
+    if not argv:
+        raise InternalError("subprocess_run called with an empty argv")
+    executable = str(argv[0])
+    if os.name == "nt" and Path(executable).suffix.lower() in {".cmd", ".bat"}:
+        comspec = os.environ.get("COMSPEC") or str(
+            Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "cmd.exe"
+        )
+        # Include cmd.exe as argv[0] in the raw command line: when
+        # ``executable=`` is supplied, subprocess does not add it for us.
+        command_line = f'"{comspec}" /d /c call "{executable}"'
+        if len(argv) > 1:
+            command_line += " " + subprocess.list2cmdline(list(argv[1:]))
+        return subprocess.run(command_line, executable=comspec, **kwargs)
+    return subprocess.run(list(argv), **kwargs)
+
+
 def run_process(
     argv: Sequence[str],
     *,
@@ -50,7 +74,7 @@ def run_process(
     if not argv:
         raise InternalError("run_process called with an empty argv")
     try:
-        completed = subprocess.run(
+        completed = subprocess_run(
             list(argv),
             env=dict(env) if env is not None else None,
             cwd=str(cwd) if cwd is not None else None,
@@ -87,4 +111,4 @@ def merged_environment(overrides: Mapping[str, str]) -> Dict[str, str]:
     return environment
 
 
-__all__ = ["ProcessResult", "merged_environment", "run_process"]
+__all__ = ["ProcessResult", "merged_environment", "run_process", "subprocess_run"]

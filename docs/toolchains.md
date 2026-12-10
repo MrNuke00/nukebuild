@@ -157,6 +157,12 @@ incremental invalidation end to end.
   optional sysroot (`-print-sysroot`) and selected archiver. `gcc-ar` is
   preferred for LTO-aware archives, with `ar` as the fallback. Validation
   executes the compiler and checks that an archiver is available.
+- For MinGW-w64/MSYS2 Windows targets, output naming follows the compiler's
+  target triple: executables use `.exe`, shared libraries use `.dll`, and
+  shared-library consumers link the generated `.dll.a` import archive. The
+  shared-library link step asks GNU ld to emit that import archive alongside
+  the DLL. Real Windows MinGW execution remains subject to Windows CI
+  validation; these target-specific paths are covered by unit tests.
 - The original driver name is preserved even when `clang++` is a symbolic link
   to a versioned Clang binary. This matters because Clang selects C++ driver
   behavior from `argv[0]`; resolving the link can silently drop C++ standard

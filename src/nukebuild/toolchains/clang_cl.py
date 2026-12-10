@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 from nukebuild.diagnostics.errors import ToolchainError
+from nukebuild.executor.process import subprocess_run
 from nukebuild.model.target import TargetKind
 from nukebuild.model.toolchain import ToolchainId
 from nukebuild.planner.settings import ArchiveSettings, CompileSettings, LinkSettings
@@ -68,7 +69,7 @@ class ClangClToolchain(Toolchain):
     def version_string(self) -> str:
         if self._version is None:
             try:
-                completed = subprocess.run(
+                completed = subprocess_run(
                     [str(self._compiler), "--version"],
                     capture_output=True,
                     text=True,
@@ -191,7 +192,7 @@ class ClangClToolchain(Toolchain):
                     ),
                 )
         try:
-            completed = subprocess.run(
+            completed = subprocess_run(
                 [str(self._compiler), "--version"],
                 capture_output=True,
                 text=True,

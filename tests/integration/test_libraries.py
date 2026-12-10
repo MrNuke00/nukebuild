@@ -7,13 +7,26 @@ and a shared library, linked into an executable that actually runs.
 from __future__ import annotations
 
 import re
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
+GCC_EXE_SUFFIX = ".exe" if os.name == "nt" else ""
+GCC_SHARED_SUFFIX = ".dll" if os.name == "nt" else ".so"
+
 from nukebuild.cli.main import main
 from tests.conftest import GCC_AVAILABLE, write_project
+
+@pytest.fixture(autouse=True)
+def _select_gcc_for_gcc_integration_tests(monkeypatch):
+    """These suites validate real GCC, not the host platform's default compiler."""
+    from types import SimpleNamespace
+    import nukebuild.toolchains.registry as registry
+
+    monkeypatch.setattr(registry, "os", SimpleNamespace(name="posix"))
+
 
 pytestmark = pytest.mark.skipif(
     not GCC_AVAILABLE, reason="these tests build with a real g++"
@@ -66,9 +79,11 @@ class TestStaticLibraryIntoExecutable:
         assert main(["build"]) == 0
         managed = libs / "Build" / "nukebuild" / "gcc" / "debug"
         assert (managed / "lib" / "core.a").is_file()
-        assert (managed / "bin" / "plugin.so").is_file()
-        assert (managed / "bin" / "app").is_file()
-        completed = run_program(managed / "bin" / "app")
+        assert (managed / "bin" / f"plugin{GCC_SHARED_SUFFIX}").is_file()
+        assert (managed / "bin" / f"app{GCC_EXE_SUFFIX}").is_file()
+        if os.name == "nt":
+            assert (managed / "lib" / "plugin.dll.a").is_file()
+        completed = run_program(managed / "bin" / f"app{GCC_EXE_SUFFIX}")
         assert completed.returncode == 0
         assert "21plugin" in completed.stdout  # both libraries really linked
 
@@ -96,7 +111,7 @@ class TestStaticLibraryIntoExecutable:
         assert main(["build", "plugin"]) == 0
         output = capsys.readouterr().out
         assert "0 ran, 4 up-to-date" in output  # core(2) + plugin(2) fresh
-        assert (libs / "Build/nukebuild/gcc/debug/bin/app").is_file()
+        assert (libs / f"Build/nukebuild/gcc/debug/bin/app{GCC_EXE_SUFFIX}").is_file()
 
     def test_unrelated_target_stays_out(self, libs: Path):
         assert main(["build"]) == 0
@@ -130,7 +145,7 @@ class TestStaticLibraryIntoExecutable:
 class TestSharedLibrary:
     def test_executable_finds_sibling_shared_library_at_runtime(self, libs: Path):
         assert main(["build"]) == 0
-        completed = run_program(libs / "Build/nukebuild/gcc/debug/bin/app")
+        completed = run_program(libs / f"Build/nukebuild/gcc/debug/bin/app{GCC_EXE_SUFFIX}")
         assert completed.returncode == 0
         assert "plugin" in completed.stdout  # $ORIGIN rpath works
 
@@ -142,4 +157,4 @@ class TestSharedLibrary:
         )
         assert main(["build"]) == 0
         assert "3 ran, 5 up-to-date" in capsys.readouterr().out  # TU + .so + app link
-        assert "plugin2" in run_program(libs / "Build/nukebuild/gcc/debug/bin/app").stdout
+        assert "plugin2" in run_program(libs / f"Build/nukebuild/gcc/debug/bin/app{GCC_EXE_SUFFIX}").stdout

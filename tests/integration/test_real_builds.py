@@ -9,13 +9,25 @@ exit codes and diagnostics.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
+GCC_EXE_SUFFIX = ".exe" if os.name == "nt" else ""
+
 from nukebuild.cli.main import main
 from tests.conftest import GCC_AVAILABLE, write_project
+
+@pytest.fixture(autouse=True)
+def _select_gcc_for_gcc_integration_tests(monkeypatch):
+    """These suites validate real GCC, not the host platform's default compiler."""
+    from types import SimpleNamespace
+    import nukebuild.toolchains.registry as registry
+
+    monkeypatch.setattr(registry, "os", SimpleNamespace(name="posix"))
+
 
 pytestmark = pytest.mark.skipif(
     not GCC_AVAILABLE, reason="these tests build with a real g++"
@@ -90,7 +102,7 @@ def run_program(executable: Path, *args: str) -> subprocess.CompletedProcess:
 class TestSingleExecutable:
     def test_fresh_build_produces_and_runs_the_executable(self, hello: Path):
         assert main(["build"]) == 0
-        executable = hello / "Build" / "nukebuild" / "gcc" / "debug" / "bin" / "hello"
+        executable = hello / "Build" / "nukebuild" / "gcc" / "debug" / "bin" / f"hello{GCC_EXE_SUFFIX}"
         assert executable.is_file()
         completed = run_program(executable)
         assert completed.returncode == 0
@@ -109,7 +121,7 @@ class TestSingleExecutable:
 
     def test_explicit_profile_selection(self, hello: Path):
         assert main(["build", "--profile", "release"]) == 0
-        release = hello / "Build" / "nukebuild" / "gcc" / "release" / "bin" / "hello"
+        release = hello / "Build" / "nukebuild" / "gcc" / "release" / "bin" / f"hello{GCC_EXE_SUFFIX}"
         assert release.is_file()
         assert run_program(release).returncode == 0
 
@@ -134,13 +146,13 @@ class TestIncrementalBehavior:
         output = capsys.readouterr().out
         assert "2 ran, 1 up-to-date" in output
         assert "C++ src/main.cpp" not in output  # untouched TU not recompiled
-        program = run_program(multi / "Build/nukebuild/gcc/debug/bin/app")
+        program = run_program(multi / f"Build/nukebuild/gcc/debug/bin/app{GCC_EXE_SUFFIX}")
         assert program.returncode == 0
         assert "edited" in program.stdout
 
     def test_header_change_rebuilds_all_dependent_units(self, multi: Path, capsys):
         assert main(["build"]) == 0
-        first_output = run_program(multi / "Build/nukebuild/gcc/debug/bin/app").stdout
+        first_output = run_program(multi / f"Build/nukebuild/gcc/debug/bin/app{GCC_EXE_SUFFIX}").stdout
         assert "from-headers" in first_output
         capsys.readouterr()
         (multi / "include" / "config.h").write_text(
@@ -148,7 +160,7 @@ class TestIncrementalBehavior:
         )
         assert main(["build"]) == 0
         assert "0 up-to-date" in capsys.readouterr().out
-        second_output = run_program(multi / "Build/nukebuild/gcc/debug/bin/app").stdout
+        second_output = run_program(multi / f"Build/nukebuild/gcc/debug/bin/app{GCC_EXE_SUFFIX}").stdout
         assert "changed-header" in second_output
 
     def test_option_change_rebuilds_the_target(self, multi: Path, capsys):
@@ -158,7 +170,7 @@ class TestIncrementalBehavior:
         assert main(["build"]) == 0
         output = capsys.readouterr().out
         assert "0 up-to-date" in output
-        program_output = run_program(multi / "Build/nukebuild/gcc/debug/bin/app").stdout
+        program_output = run_program(multi / f"Build/nukebuild/gcc/debug/bin/app{GCC_EXE_SUFFIX}").stdout
         assert "renamed" in program_output
 
     def test_profile_change_builds_into_its_own_directory(self, multi: Path):
@@ -188,7 +200,7 @@ class TestFailures:
         combined = captured.out + captured.err
         assert "error:" in combined  # raw g++ diagnostic preserved verbatim
         assert "compile failed" in combined
-        assert not (config.parent / "Build/nukebuild/gcc/debug/bin/bad").exists()
+        assert not (config.parent / f"Build/nukebuild/gcc/debug/bin/bad{GCC_EXE_SUFFIX}").exists()
 
     def test_link_error_preserves_linker_output_and_exit_code(
         self, tmp_path: Path, monkeypatch, capsys
@@ -206,7 +218,7 @@ class TestFailures:
         assert main(["build"]) == 1
         combined = capsys.readouterr()
         text = combined.out + combined.err
-        assert "undefined reference" in text  # raw linker diagnostic preserved
+        assert "undefined reference" in text or "LNK2019" in text  # GCC/MinGW or MSVC linker diagnostic
         assert "link failed" in text
 
     def test_unavailable_toolchain_is_a_clear_error(self, hello: Path, capsys):
@@ -316,7 +328,7 @@ class TestPathsContainingSpaces:
         )
         monkeypatch.chdir(config.parent)
         assert main(["build"]) == 0
-        executable = root / "Build" / "nukebuild" / "gcc" / "debug" / "bin" / "space_app"
+        executable = root / "Build" / "nukebuild" / "gcc" / "debug" / "bin" / f"space_app{GCC_EXE_SUFFIX}"
         assert executable.is_file()
         assert "spaces work" in run_program(executable).stdout
         # And the second build is still a no-op (dependency files with spaces parse)
@@ -332,7 +344,7 @@ class TestShippedExample:
         shutil.copytree(example, target)
         monkeypatch.chdir(target)
         assert main(["build"]) == 0
-        executable = target / "Build" / "nukebuild" / "gcc" / "debug" / "bin" / "hello"
+        executable = target / "Build" / "nukebuild" / "gcc" / "debug" / "bin" / f"hello{GCC_EXE_SUFFIX}"
         assert "Hello from NukeBuild!" in run_program(executable).stdout
         assert main(["clean"]) == 0
 
@@ -352,7 +364,7 @@ class TestRealClangBuilds:
         monkeypatch.chdir(config.parent)
 
         assert main(["build", "--toolchain", "clang"]) == 0
-        executable = config.parent / "Build" / "nukebuild" / "clang" / "debug" / "bin" / "hello"
+        executable = config.parent / "Build" / "nukebuild" / "clang" / "debug" / "bin" / f"hello{GCC_EXE_SUFFIX}"
         assert executable.is_file()
         completed = run_program(executable)
         assert completed.returncode == 0

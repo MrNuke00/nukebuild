@@ -174,13 +174,15 @@ class TestProjectDeclaredToolchain:
         monkeypatch.chdir(project)
         assert main(["configure"]) == 0  # implicit: platform default -> gcc
         stored = json.loads((project / "Build" / "nukebuild" / "configure.json").read_text())
-        assert stored["toolchain"] == "gcc"
+        expected_default = "msvc" if os.name == "nt" else "gcc"
+        assert stored["toolchain"] == expected_default
         assert stored["explicit"] is False
 
         write_project(root, _declaring("clang"), FILES)  # the project now requires clang
         result = main(["build"])  # the stale "gcc" selection must not be reused
         if result == 0:
-            assert (project / "Build" / "nukebuild" / "clang" / "debug" / "bin" / "app").is_file()
+            suffix = ".exe" if os.name == "nt" else ""
+            assert (project / "Build" / "nukebuild" / "clang" / "debug" / "bin" / f"app{suffix}").is_file()
         else:
             error = capsys.readouterr().err
             assert "clang" in error
@@ -212,7 +214,8 @@ class TestProjectDeclaredToolchain:
         write_project(root, _declaring("clang"), FILES)
         result = main(["build"])  # treated as stale against the new declaration
         if result == 0:
-            assert (project / "Build" / "nukebuild" / "clang" / "debug" / "bin" / "app").is_file()
+            suffix = ".exe" if os.name == "nt" else ""
+            assert (project / "Build" / "nukebuild" / "clang" / "debug" / "bin" / f"app{suffix}").is_file()
         else:
             assert "clang" in capsys.readouterr().err
 

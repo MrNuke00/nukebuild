@@ -100,17 +100,19 @@ class TestGccCommands:
         argv = toolchain.compile_command(settings(optimization="size"), Path("/out/m.o")).argv
         assert "-Os" in argv
 
-    def test_archive_command(self, fake_gxx: Path):
+    def test_archive_command(self, fake_gxx: Path, monkeypatch):
         # The command is inspected, not executed; create the exact
         # companion filename expected by _find_companion().
         (fake_gxx.parent / "ar").write_text("", encoding="utf-8")
+        # Do not let a globally installed gcc-ar.exe outrank this test's local stub.
+        monkeypatch.setattr("nukebuild.toolchains.posix.shutil.which", lambda _name: None)
         toolchain = GccToolchain(compiler_path=fake_gxx)
         command = toolchain.archive_command(
             ArchiveSettings(target="core", profile="debug", objects=(Path("/o/a.o"),)),
             Path("/o/core.a"),
         )
         archiver_name = Path(command[0]).name.lower()
-        assert archiver_name in {"ar", "ar.cmd", "gcc-ar", "gcc-ar.cmd"}
+        assert archiver_name in {"ar", "ar.cmd", "ar.exe", "gcc-ar", "gcc-ar.cmd", "gcc-ar.exe"}
         assert command[1:4] == ("rcs", str(Path("/o/core.a")), str(Path("/o/a.o")))
 
     def test_link_command(self, fake_gxx: Path):
@@ -141,11 +143,44 @@ class TestGccCommands:
         )
         assert "-shared" in command
 
+    def test_mingw_shared_link_emits_import_library(self, fake_gxx: Path, monkeypatch):
+        toolchain = GccToolchain(compiler_path=fake_gxx)
+        monkeypatch.setattr(
+            toolchain, "_query_driver_value",
+            lambda option: "x86_64-w64-mingw32" if option == "-dumpmachine" else "",
+        )
+        import_library = Path("/out/lib/plug.dll.a")
+        command = toolchain.link_command(
+            LinkSettings(
+                target="plug", profile="debug", kind=TargetKind.SHARED_LIBRARY,
+                objects=(Path("/o/p.o"),), import_library=import_library,
+            ),
+            Path("/out/bin/plug.dll"),
+        )
+        assert "-shared" in command
+        assert f"-Wl,--out-implib,{import_library}" in command
+
     def test_dependency_capture(self, fake_gxx: Path):
         toolchain = GccToolchain(compiler_path=fake_gxx)
         capture = toolchain.dependency_capture(settings(), Path("/out/main.o"))
         assert capture.style is DependencyCaptureStyle.DEPFILE
         assert capture.path is not None and capture.path.name == "main.o.d"
+
+
+class TestGccTargetPlatform:
+    def test_mingw_target_uses_windows_output_suffixes(self, fake_gxx: Path, monkeypatch):
+        toolchain = GccToolchain(compiler_path=fake_gxx)
+        monkeypatch.setattr(toolchain, "_query_driver_value", lambda option: "x86_64-w64-mingw32" if option == "-dumpmachine" else "")
+        assert toolchain.executable_suffix == ".exe"
+        assert toolchain.shared_library_suffix == ".dll"
+        assert toolchain.import_library_suffix == ".dll.a"
+
+    def test_posix_target_keeps_posix_output_suffixes(self, fake_gxx: Path, monkeypatch):
+        toolchain = GccToolchain(compiler_path=fake_gxx)
+        monkeypatch.setattr(toolchain, "_query_driver_value", lambda option: "x86_64-linux-gnu" if option == "-dumpmachine" else "")
+        assert toolchain.executable_suffix == ""
+        assert toolchain.shared_library_suffix == ".so"
+        assert toolchain.import_library_suffix == ""
 
 
 class TestGccCapabilities:
@@ -266,7 +301,10 @@ class TestClangDiscoveryAndValidation:
         driver_link.symlink_to(real_driver)
         monkeypatch.setenv("NUKEBUILD_HOME", str(home))
         monkeypatch.setenv("PATH", str(bin_dir))
-        discovered = discover_llvm_driver("clang++", cache_key="clang-symlink-test")
+        from nukebuild.toolchains import discovery
+        # Isolate PATH lookup from machine-wide LLVM installations and PATHEXT.
+        monkeypatch.setattr(discovery.shutil, "which", lambda _name: str(driver_link))
+        discovered = discover_llvm_driver("clang++", cache_key="clang-symlink-test", force_discovery=True)
         assert discovered.name == "clang++"
         assert discovered.is_symlink()
 
