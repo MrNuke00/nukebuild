@@ -6,6 +6,7 @@ and a shared library, linked into an executable that actually runs.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
@@ -154,32 +155,38 @@ class TestSharedLibrary:
         assert "plugin" in completed.stdout  # $ORIGIN rpath works
 
     def test_shared_library_rebuilds_on_source_change(self, libs: Path, capsys):
+        managed = libs / "Build" / "nukebuild" / "gcc" / "debug"
+        shared_library = managed / "bin" / f"plugin{GCC_SHARED_SUFFIX}"
+
         assert main(["build"]) == 0
         capsys.readouterr()
+        assert shared_library.is_file()
+
+        # POSIX linkers consume the shared object; MinGW consumes the DLL
+        # import library. Inspect the actual link input produced by this
+        # compiler instead of assuming all Windows GCC distributions behave
+        # identically.
+        import_library = managed / "lib" / "plugin.dll.a"
+        link_input = import_library if import_library.is_file() else shared_library
+        assert link_input.is_file()
+        link_input_before = hashlib.sha256(link_input.read_bytes()).digest()
+        shared_library_before = hashlib.sha256(shared_library.read_bytes()).digest()
+
         (libs / "src" / "plugin.cpp").write_text(
             '#include "core.h"\nconst char* plugin_name() { return "plugin2"; }\n'
         )
         assert main(["build"]) == 0
         output = capsys.readouterr().out
-        # On POSIX, the app links directly against plugin.so, whose content
-        # (and therefore fingerprint) changes with the implementation, so the
-        # app is relinked: TU + .so + app link = 3 ran, 5 up-to-date.
-        #
-        # On Windows (MinGW), the app links against plugin's import library
-        # (plugin.dll.a) instead of plugin.dll itself. `--out-implib` derives
-        # that import library purely from the DLL's exported symbol table,
-        # not its code, so an implementation-only change leaves plugin.dll.a
-        # byte-for-byte identical and the app link's fingerprint unchanged:
-        # TU + .dll = 2 ran, 6 up-to-date. This mirrors real Windows DLL
-        # versioning (clients only need relinking when the exported
-        # interface changes, not when its implementation does) and is not a
-        # bug — confirmed by rebuilding the same scenario with a real MinGW
-        # cross-compiler and diffing the two import libraries byte-for-byte.
-        expected = "2 ran, 6 up-to-date" if os.name == "nt" else "3 ran, 5 up-to-date"
+
+        link_input_after = hashlib.sha256(link_input.read_bytes()).digest()
+        shared_library_after = hashlib.sha256(shared_library.read_bytes()).digest()
+        assert shared_library_after != shared_library_before
+
+        # The app must relink exactly when its actual link input changed.
+        # This works for both direct shared-object and import-library linking.
+        link_input_changed = link_input_after != link_input_before
+        expected = "3 ran, 5 up-to-date" if link_input_changed else "2 ran, 6 up-to-date"
         assert expected in output
-        assert (
-            "plugin2"
-            in run_program(
-                libs / f"Build/nukebuild/gcc/debug/bin/app{GCC_EXE_SUFFIX}"
-            ).stdout
-        )
+        assert "plugin2" in run_program(
+            managed / "bin" / f"app{GCC_EXE_SUFFIX}"
+        ).stdout
